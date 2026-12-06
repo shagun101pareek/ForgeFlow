@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -10,6 +11,9 @@ type Mock struct{}
 
 func (Mock) GenerateSpec(_ context.Context, projectName, prompt string) (Spec, error) {
 	name := strings.TrimSpace(projectName)
+	if brand := promptBrand(prompt); brand != "" {
+		name = brand
+	}
 	if name == "" {
 		name = "ForgeFlow"
 	}
@@ -44,6 +48,7 @@ func classifyPrompt(prompt string) string {
 func landingSpec(name string) Spec {
 	return Spec{
 		Project: Project{Name: name},
+		Design:  Design{Mood: "product", Density: "airy", Accent: "indigo", Type: "sans"},
 		Pages: []Page{
 			{
 				Name:  "Home",
@@ -52,8 +57,9 @@ func landingSpec(name string) Spec {
 					navbar(name, []Item{{Title: "Pricing", Route: "/pricing"}, {Title: "Sign up", Route: "/signup"}}),
 					{
 						Type:           "hero",
+						Layout:         "split",
 						Title:          name + " keeps the work moving",
-						Subtitle:       "A focused workspace for teams that want a clear product story, a simple signup, and a plan that fits.",
+						Subtitle:       "Everything you need to get going, in one calm place. Start free and upgrade when it earns its keep.",
 						PrimaryLabel:   "Start free",
 						PrimaryRoute:   "/signup",
 						SecondaryLabel: "View pricing",
@@ -61,20 +67,21 @@ func landingSpec(name string) Spec {
 					},
 					{
 						Type:     "features",
+						Layout:   "cards",
 						Title:    "Built for the first version",
-						Subtitle: "The pieces a SaaS landing page needs before the product gets complicated.",
+						Subtitle: "Three things " + name + " does differently.",
 						Items: []Item{
-							{Title: "Shared projects", Description: "Keep every prototype in one place instead of a folder of screenshots."},
-							{Title: "Live preview", Description: "Click through the generated interface instead of imagining the interactions."},
-							{Title: "Clear plans", Description: "Show pricing without sending people to a separate document."},
+							{Title: "Set up in minutes", Description: "Sign up, follow two short steps, and " + name + " is ready before your coffee cools."},
+							{Title: "Everything in one place", Description: "No more tabs and spreadsheets: the work, the people, and the next step live together."},
+							{Title: "Grows with you", Description: "Start on your own, invite the team later, and keep every setting you already chose."},
 						},
 					},
 					{
 						Type:  "testimonials",
-						Title: "Teams using " + name,
+						Title: "Loved by people who use " + name,
 						Items: []Item{
-							{Title: "Ava Chen", Description: "We replaced a week of static mockups with a page people could actually click."},
-							{Title: "Noah Patel", Description: "The signup flow made the prototype feel like the product, not a slide."},
+							{Title: "Ava Chen, Operations lead", Description: "We set " + name + " up on a Monday. By Wednesday nobody remembered the old way."},
+							{Title: "Noah Patel, Founder", Description: "It's the first tool the whole team opened without being asked twice."},
 						},
 					},
 					{
@@ -105,7 +112,7 @@ func landingSpec(name string) Spec {
 						Type:  "faq",
 						Title: "Questions",
 						Items: []Item{
-							{Title: "Can I change plans later?", Description: "Yes. Pick a plan now and switch when the prototype is ready to share."},
+							{Title: "Can I change plans later?", Description: "Yes. Pick a plan now and switch whenever your needs change."},
 							{Title: "Is there a free start?", Description: "The Starter plan is free and includes a live preview."},
 						},
 					},
@@ -130,6 +137,7 @@ func landingSpec(name string) Spec {
 func dashboardSpec(name string) Spec {
 	return Spec{
 		Project: Project{Name: name},
+		Design:  Design{Mood: "operational", Density: "compact", Accent: "ink", Type: "sans"},
 		Pages: []Page{
 			{
 				Name:  "Overview",
@@ -138,6 +146,7 @@ func dashboardSpec(name string) Spec {
 					navbar(name, []Item{{Title: "Projects", Route: "/projects"}}),
 					{
 						Type:         "hero",
+						Layout:       "statement",
 						Title:        name + " overview",
 						Subtitle:     "See active work, recent updates, and the next thing to review.",
 						PrimaryLabel: "New project",
@@ -153,8 +162,9 @@ func dashboardSpec(name string) Spec {
 						},
 					},
 					{
-						Type:  "features",
-						Title: "Recent work",
+						Type:   "features",
+						Layout: "list",
+						Title:  "Recent work",
 						Items: []Item{
 							{Title: "Launch page", Description: "Hero, pricing, and signup are ready for review."},
 							{Title: "Customer portal", Description: "Dashboard cards cover projects and account status."},
@@ -169,6 +179,7 @@ func dashboardSpec(name string) Spec {
 				Sections: []Section{
 					{
 						Type:     "features",
+						Layout:   "list",
 						Title:    "Projects",
 						Subtitle: "Open a card to keep working.",
 						Items: []Item{
@@ -180,7 +191,7 @@ func dashboardSpec(name string) Spec {
 					{
 						Type:         "cta",
 						Title:        "Start another project",
-						Subtitle:     "Keep the next prototype in the same workspace.",
+						Subtitle:     "Keep the next one in the same workspace.",
 						PrimaryLabel: "Back to overview",
 						PrimaryRoute: "/",
 					},
@@ -193,6 +204,7 @@ func dashboardSpec(name string) Spec {
 func portfolioSpec(name string) Spec {
 	return Spec{
 		Project: Project{Name: name},
+		Design:  Design{Mood: "editorial", Density: "airy", Accent: "clay", Type: "serif"},
 		Pages: []Page{
 			{
 				Name:  "Work",
@@ -201,6 +213,7 @@ func portfolioSpec(name string) Spec {
 					navbar(name, []Item{{Title: "Contact", Route: "/contact"}}),
 					{
 						Type:           "hero",
+						Layout:         "statement",
 						Title:          name,
 						Subtitle:       "Selected product work, from first sketch to a clickable interface.",
 						PrimaryLabel:   "View work",
@@ -208,8 +221,9 @@ func portfolioSpec(name string) Spec {
 						SecondaryRoute: "/contact",
 					},
 					{
-						Type:  "features",
-						Title: "Selected projects",
+						Type:   "features",
+						Layout: "list",
+						Title:  "Selected projects",
 						Items: []Item{
 							{Title: "Fieldnotes", Description: "A writing product with a quiet reading layout and a simple account form."},
 							{Title: "Lumen", Description: "A SaaS marketing page with pricing, testimonials, and a clear call to action."},
@@ -252,6 +266,7 @@ func portfolioSpec(name string) Spec {
 func pricingSpec(name string) Spec {
 	return Spec{
 		Project: Project{Name: name},
+		Design:  Design{Mood: "commercial", Density: "airy", Accent: "forest", Type: "sans"},
 		Pages: []Page{
 			{
 				Name:  "Pricing",
@@ -260,6 +275,7 @@ func pricingSpec(name string) Spec {
 					navbar(name, []Item{{Title: "Sign up", Route: "/signup"}}),
 					{
 						Type:         "hero",
+						Layout:       "centered",
 						Title:        "Pricing for " + name,
 						Subtitle:     "Pick a plan, compare what is included, and continue to signup.",
 						PrimaryLabel: "Choose a plan",
@@ -270,7 +286,7 @@ func pricingSpec(name string) Spec {
 						Title: "Plans",
 						Items: []Item{
 							{Title: "Starter", Price: "$0", Description: "1 project | Preview | Email signup", Route: "/signup"},
-							{Title: "Studio", Price: "$24", Description: "10 projects | Custom pages | Testimonials", Route: "/signup"},
+							{Title: "Studio", Price: "$24", Description: "10 projects | Custom pages | Testimonials", Route: "/signup", Featured: true},
 							{Title: "Company", Price: "$79", Description: "Unlimited projects | Shared review | Support", Route: "/signup"},
 						},
 					},
@@ -334,9 +350,63 @@ func shapeSpec(spec Spec, name, prompt string) Spec {
 		spec = dropSection(spec, "stats")
 	}
 	spec = applyLayoutAccent(spec, kind)
-	spec = applyHeroCopy(spec, prompt)
-	spec = applyFeatureCards(spec, prompt)
-	return applyFeatureIntro(spec, prompt)
+	spec = applyPromptCopy(spec, kind, name, prompt)
+	spec.Design = applyStyleWords(spec.Design, text)
+	return spec
+}
+
+// accentWords maps color words in a prompt to the accent that carries them.
+var accentWords = []struct {
+	accent string
+	words  []string
+}{
+	{"violet", []string{"violet", "purple", "lavender"}},
+	{"rose", []string{"rose", "pink", "red", "coral"}},
+	{"forest", []string{"forest", "green", "emerald", "teal"}},
+	{"clay", []string{"clay", "orange", "terracotta", "amber", "warm"}},
+	{"indigo", []string{"indigo", "blue", "navy"}},
+	{"ink", []string{"monochrome", "black and white", "ink", "grayscale"}},
+}
+
+// applyStyleWords lets explicit style words in the prompt override the
+// layout's default design, so "dark", "green", or "serif" change the result.
+func applyStyleWords(design Design, text string) Design {
+	if containsAny(text, "dark mode", "dark theme", "dark scheme", "dark ui", "dark background", "night", "all dark", "darkmode") {
+		design.Scheme = "dark"
+	} else if containsAny(text, "light mode", "light theme", "light scheme", "light background") {
+		design.Scheme = "light"
+	}
+	for _, option := range accentWords {
+		if containsAny(text, option.words...) {
+			design.Accent = option.accent
+			break
+		}
+	}
+	switch {
+	case containsAny(text, "sans-serif", "sans serif", "geometric type"):
+		design.Type = "sans"
+	case containsAny(text, "serif headings", "serif type", "serif font", "editorial type", "serif"):
+		design.Type = "serif"
+	}
+	switch {
+	case containsAny(text, "compact", "dense", "tight spacing"):
+		design.Density = "compact"
+	case containsAny(text, "airy", "spacious", "minimal", "generous spacing", "breathing room", "more space", "more whitespace"):
+		design.Density = "airy"
+	}
+	return design
+}
+
+// containsAny reports whether text holds any of the words as whole words, so
+// "red" does not match "featured" and "ink" does not match "link".
+func containsAny(text string, words ...string) bool {
+	for _, word := range words {
+		pattern := `\b` + regexp.QuoteMeta(strings.TrimSpace(word)) + `\b`
+		if regexp.MustCompile(pattern).MatchString(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func applyLayoutAccent(spec Spec, kind string) Spec {
@@ -370,115 +440,53 @@ func applyLayoutAccent(spec Spec, kind string) Spec {
 }
 
 const (
-	maxHeroSentence   = 140
-	maxHeroTitleWords = 6
-	maxFeatureCards   = 3
+	maxHeroSentence = 140
+	maxFeatureCards = 3
+	// A list only becomes feature titles when every entry is short;
+	// otherwise it is a sentence with a clause, not a list.
+	maxFeatureTitleWords = 4
 )
 
-func applyHeroCopy(spec Spec, prompt string) Spec {
-	subtitle := promptSentence(prompt)
-	title := promptTitle(prompt)
-	if subtitle == "" {
-		return spec
-	}
-	for i, page := range spec.Pages {
-		if page.Route != "/" {
-			continue
-		}
-		for j, section := range page.Sections {
-			if section.Type != "hero" {
-				continue
-			}
-			if title != "" {
-				spec.Pages[i].Sections[j].Title = title
-			}
-			spec.Pages[i].Sections[j].Subtitle = subtitle
-			return spec
-		}
-	}
-	return spec
+var (
+	directiveLine      = regexp.MustCompile(`(?im)^\s*(style|include|sections|tone)\s*:.*$`)
+	instructionPattern = regexp.MustCompile(`(?i)^(?:please\s+)?(?:build|create|make|design|generate|draft)\s+(?:me\s+)?(?:(?:an?|the)\s+)?(?:[\w-]+\s+){0,4}?(?:for|of)\s+(.+)$`)
+	brandPattern       = regexp.MustCompile(`^([A-Z][\w'&.-]*(?:\s+[A-Z][\w'&.-]*){0,2})`)
+)
+
+// promptBody drops the "Style:" and "Include:" lines the editor's composer
+// appends, so they shape the design without leaking into the copy.
+func promptBody(prompt string) string {
+	return strings.TrimSpace(directiveLine.ReplaceAllString(prompt, ""))
 }
 
-func applyFeatureIntro(spec Spec, prompt string) Spec {
-	subtitle := promptSentence(prompt)
-	if subtitle == "" {
-		return spec
+// promptSubject strips an instruction like "Build a landing page for" and
+// returns what follows, or "" when the prompt is already a description.
+func promptSubject(prompt string) string {
+	sentence := promptSentence(promptBody(prompt))
+	match := instructionPattern.FindStringSubmatch(sentence)
+	if match == nil {
+		return ""
 	}
-	for i, page := range spec.Pages {
-		if page.Route != "/" {
-			continue
-		}
-		for j, section := range page.Sections {
-			if section.Type != "features" {
-				continue
-			}
-			spec.Pages[i].Sections[j].Subtitle = subtitle
-			return spec
-		}
-	}
-	return spec
+	return strings.TrimSpace(match[1])
 }
 
-func applyFeatureCards(spec Spec, prompt string) Spec {
-	titles := promptList(prompt)
-	if len(titles) < 2 {
-		return spec
+// promptBrand returns a product or person name that opens the subject, as in
+// "Build a dashboard for Harbor" or "a portfolio for Mara Lin, a designer".
+func promptBrand(prompt string) string {
+	subject := promptSubject(prompt)
+	match := brandPattern.FindString(subject)
+	if match == "" {
+		return ""
 	}
-	if len(titles) > maxFeatureCards {
-		titles = titles[:maxFeatureCards]
+	first := strings.Fields(match)[0]
+	switch strings.ToLower(first) {
+	case "a", "an", "the", "my", "our", "your", "this", "that", "it":
+		return ""
 	}
-	for i, page := range spec.Pages {
-		if page.Route != "/" {
-			continue
-		}
-		for j, section := range page.Sections {
-			if section.Type != "features" {
-				continue
-			}
-			for k := range section.Items {
-				if k >= len(titles) {
-					break
-				}
-				spec.Pages[i].Sections[j].Items[k].Title = titles[k]
-			}
-			return spec
-		}
+	if len(first) <= 3 && strings.ToUpper(first) == first {
+		return ""
 	}
-	return spec
-}
-
-func promptList(prompt string) []string {
-	sentence := strings.TrimRight(promptSentence(prompt), ".!?")
-	if !strings.Contains(sentence, ",") {
-		return nil
-	}
-	parts := strings.Split(sentence, ",")
-	titles := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = trimLeadingAnd(part)
-		if part == "" {
-			continue
-		}
-		titles = append(titles, part)
-	}
-	return titles
-}
-
-func trimLeadingAnd(part string) string {
-	fields := strings.Fields(part)
-	if len(fields) > 1 && strings.EqualFold(fields[0], "and") {
-		fields = fields[1:]
-	}
-	return strings.Join(fields, " ")
-}
-
-func promptTitle(prompt string) string {
-	sentence := strings.TrimRight(promptSentence(prompt), ".!?")
-	words := strings.Fields(sentence)
-	if len(words) > maxHeroTitleWords {
-		words = words[:maxHeroTitleWords]
-	}
-	return strings.Join(words, " ")
+	return strings.TrimRight(match, ".,;:")
 }
 
 func promptSentence(prompt string) string {
@@ -599,8 +607,8 @@ func testimonialSection(name string) Section {
 		Type:  "testimonials",
 		Title: "Notes on " + name,
 		Items: []Item{
-			{Title: "Ava Chen", Description: "The page was something people could click through, not a static mockup."},
-			{Title: "Noah Patel", Description: "We could see the flow without leaving the preview."},
+			{Title: "Ava Chen, Operations lead", Description: "We set " + name + " up on a Monday. By Wednesday nobody remembered the old way."},
+			{Title: "Noah Patel, Founder", Description: "It's the first tool the whole team opened without being asked twice."},
 		},
 	}
 }
@@ -611,7 +619,7 @@ func faqSection(name string) Section {
 		Title: "Questions",
 		Items: []Item{
 			{Title: "Where do I start?", Description: "Create an account and open the " + name + " workspace."},
-			{Title: "Can I change this later?", Description: "Yes. The preview stays editable after you generate it."},
+			{Title: "Can I change plans later?", Description: "Yes. Switch or cancel any time from your account settings."},
 		},
 	}
 }
@@ -633,5 +641,5 @@ func navbar(brand string, links []Item) Section {
 }
 
 func footer(name string) Section {
-	return Section{Type: "footer", Title: name, Subtitle: "Generated preview for local development."}
+	return Section{Type: "footer", Title: name, Subtitle: "Made with care, from first idea to launch."}
 }

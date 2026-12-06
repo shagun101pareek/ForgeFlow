@@ -32,9 +32,21 @@ var (
 	}
 )
 
+// designAccents are the accent colors the generated stylesheet defines.
+var designAccents = []string{"ink", "indigo", "violet", "forest", "clay", "rose"}
+
 type Spec struct {
 	Project Project `json:"project"`
+	Design  Design  `json:"design"`
 	Pages   []Page  `json:"pages"`
+}
+
+type Design struct {
+	Mood    string `json:"mood"`
+	Density string `json:"density"`
+	Accent  string `json:"accent"`
+	Type    string `json:"type"`
+	Scheme  string `json:"scheme"`
 }
 
 type Project struct {
@@ -49,6 +61,7 @@ type Page struct {
 
 type Section struct {
 	Type           string `json:"type"`
+	Layout         string `json:"layout"`
 	Title          string `json:"title"`
 	Subtitle       string `json:"subtitle"`
 	PrimaryLabel   string `json:"primaryLabel"`
@@ -64,6 +77,7 @@ type Item struct {
 	Description string `json:"description"`
 	Price       string `json:"price"`
 	Route       string `json:"route"`
+	Featured    bool   `json:"featured"`
 }
 
 func Normalize(spec Spec, fallbackName string) (Spec, error) {
@@ -74,6 +88,7 @@ func Normalize(spec Spec, fallbackName string) (Spec, error) {
 	if spec.Project.Name == "" {
 		spec.Project.Name = "ForgeFlow"
 	}
+	spec.Design = normalizeDesign(spec.Design)
 
 	if len(spec.Pages) > maxPages {
 		spec.Pages = spec.Pages[:maxPages]
@@ -107,6 +122,7 @@ func Normalize(spec Spec, fallbackName string) (Spec, error) {
 			section.SecondaryLabel = clip(section.SecondaryLabel, 40)
 			section.PrimaryRoute = cleanRoute(section.PrimaryRoute)
 			section.SecondaryRoute = cleanRoute(section.SecondaryRoute)
+			section.Layout = normalizeLayout(section.Type, section.Layout)
 			if len(section.Items) > maxItemsPerSection {
 				section.Items = section.Items[:maxItemsPerSection]
 			}
@@ -121,13 +137,14 @@ func Normalize(spec Spec, fallbackName string) (Spec, error) {
 				}
 				items = append(items, item)
 			}
-			section.Items = items
+			section.Items = normalizeFeatured(section.Type, items)
 			sections = append(sections, section)
 		}
 		if len(sections) == 0 {
 			sections = append(sections, Section{
-				Type:  "hero",
-				Title: page.Name,
+				Type:   "hero",
+				Layout: "statement",
+				Title:  page.Name,
 			})
 		}
 		page.Sections = sections
@@ -140,6 +157,7 @@ func Normalize(spec Spec, fallbackName string) (Spec, error) {
 			Route: "/",
 			Sections: []Section{{
 				Type:     "hero",
+				Layout:   "statement",
 				Title:    spec.Project.Name,
 				Subtitle: "Describe the product to shape this page.",
 			}},
@@ -151,6 +169,60 @@ func Normalize(spec Spec, fallbackName string) (Spec, error) {
 
 	spec.Pages = pages
 	return spec, nil
+}
+
+func normalizeDesign(design Design) Design {
+	design.Mood = oneOf(design.Mood, "editorial", "operational", "product", "commercial")
+	design.Density = oneOf(design.Density, "airy", "compact")
+	design.Accent = oneOf(design.Accent, designAccents...)
+	design.Type = oneOf(design.Type, "serif", "sans")
+	design.Scheme = oneOf(design.Scheme, "light", "dark")
+	return design
+}
+
+func normalizeLayout(sectionType, layout string) string {
+	switch sectionType {
+	case "hero":
+		if choice := oneOf(layout, "statement", "split", "centered"); choice != "" {
+			return choice
+		}
+		return "statement"
+	case "features":
+		if choice := oneOf(layout, "cards", "list", "bento"); choice != "" {
+			return choice
+		}
+		return "cards"
+	default:
+		return ""
+	}
+}
+
+func normalizeFeatured(sectionType string, items []Item) []Item {
+	if sectionType != "pricing" {
+		for i := range items {
+			items[i].Featured = false
+		}
+		return items
+	}
+	seen := false
+	for i := range items {
+		if items[i].Featured && !seen {
+			seen = true
+			continue
+		}
+		items[i].Featured = false
+	}
+	return items
+}
+
+func oneOf(value string, allowed ...string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, item := range allowed {
+		if value == item {
+			return value
+		}
+	}
+	return ""
 }
 
 func normalizeRoute(route, name string, index int) string {

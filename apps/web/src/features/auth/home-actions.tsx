@@ -19,16 +19,16 @@ export function HomeActions() {
   }, [hasHydrated, router, token]);
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Button nativeButton={false} render={<Link href="/signup" />}>
-        Create an account
+    <div className="flex items-center gap-1.5">
+      <Button variant="ghost" nativeButton={false} render={<Link href="/login" />}>
+        Log in
       </Button>
       <Button
-        variant="outline"
         nativeButton={false}
-        render={<Link href="/login" />}
+        render={<Link href="/signup" />}
+        className="rounded-full px-3.5"
       >
-        Log in
+        Get started
       </Button>
     </div>
   );

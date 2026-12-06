@@ -29,6 +29,8 @@ export const generationPromptSchema = z.object({
     .min(1, "Enter a prompt")
     .max(8000, "Prompt must be 8000 characters or fewer"),
   projectId: z.string().min(1, "Project is required"),
+  /** Edit this version's design instead of starting a new one. */
+  baseGenerationId: z.string().optional(),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;

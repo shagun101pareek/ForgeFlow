@@ -11,7 +11,7 @@ import (
 	"github.com/shagun101pareek/forgeflow/sql/generated"
 )
 
-func (h *Handler) runGeneration(id, projectID, userID uuid.UUID, projectName, prompt string) {
+func (h *Handler) runGeneration(id, projectID, userID uuid.UUID, projectName, prompt string, base *Spec) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
@@ -23,7 +23,13 @@ func (h *Handler) runGeneration(id, projectID, userID uuid.UUID, projectName, pr
 		return
 	}
 
-	spec, err := h.generator.GenerateSpec(ctx, projectName, prompt)
+	var spec Spec
+	var err error
+	if editor, ok := h.generator.(SpecEditor); ok && base != nil {
+		spec, err = editor.EditSpec(ctx, projectName, *base, prompt)
+	} else {
+		spec, err = h.generator.GenerateSpec(ctx, projectName, prompt)
+	}
 	if err != nil {
 		h.failGeneration(ctx, id, failureMessage(err))
 		return
@@ -79,6 +85,10 @@ func failureMessage(err error) string {
 	var modelErr *ModelError
 	if errors.As(err, &modelErr) {
 		return modelErr.Message
+	}
+	var editErr *EditError
+	if errors.As(err, &editErr) {
+		return editErr.Message
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "api key") {
 		return "OpenAI API key is not configured"

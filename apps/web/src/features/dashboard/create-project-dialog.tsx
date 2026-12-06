@@ -59,7 +59,7 @@ export function CreateProjectDialog() {
         }
       }}
     >
-      <DialogTrigger render={<Button />}>Create project</DialogTrigger>
+      <DialogTrigger render={<Button variant="outline" />}>New blank project</DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create project</DialogTitle>

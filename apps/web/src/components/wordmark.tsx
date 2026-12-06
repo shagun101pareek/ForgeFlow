@@ -1,16 +1,33 @@
 import Link from "next/link";
 
-export function Wordmark({ href = "/" }: { href?: string }) {
+import { cn } from "@/lib/utils";
+
+export function Wordmark({
+  href = "/",
+  compact = false,
+  className,
+}: {
+  href?: string;
+  compact?: boolean;
+  className?: string;
+}) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground"
+      className={cn(
+        "group inline-flex items-center gap-2 text-[15px] font-semibold tracking-tight text-foreground",
+        className,
+      )}
     >
-      <span aria-hidden="true" className="relative flex size-5 items-center justify-center">
-        <span className="absolute size-3.5 rotate-45 rounded-[3px] bg-primary" />
-        <span className="absolute size-1.5 rounded-full bg-primary-foreground" />
+      <span
+        aria-hidden="true"
+        className="relative grid size-7 place-items-center overflow-hidden rounded-lg bg-brand-gradient shadow-md shadow-violet-500/25 transition-transform group-hover:scale-105 group-hover:-rotate-3"
+      >
+        <svg viewBox="0 0 24 24" className="size-4 text-white" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 7h10M5 12h14M5 17h7" />
+        </svg>
       </span>
-      ForgeFlow
+      {compact ? <span className="sr-only">ForgeFlow</span> : "ForgeFlow"}
     </Link>
   );
 }

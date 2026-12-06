@@ -1,6 +1,20 @@
 import { create } from "zustand";
 
+import {
+  emptyPromptOptions,
+  parsePromptOptions,
+  stripDirectives,
+  type PromptOptions,
+} from "@/features/generation/prompt-options";
 import type { GenerationResult, UISpecification } from "@/services/generation";
+
+/** Splits a saved prompt into the editable text and its style options. */
+function splitPrompt(raw: string) {
+  return {
+    prompt: stripDirectives(raw.replace(/^Edited:\s*/, "")),
+    promptOptions: parsePromptOptions(raw),
+  };
+}
 
 type EditorFile = {
   path: string;
@@ -26,6 +40,7 @@ type EditorState = {
   pages: EditorPage[];
   activePageId: string;
   prompt: string;
+  promptOptions: PromptOptions;
   specification: UISpecification | null;
   generationId: string | null;
   generationError: string | null;
@@ -36,6 +51,7 @@ type EditorState = {
   updateFile: (path: string, code: string) => void;
   setActivePage: (id: string) => void;
   setPrompt: (prompt: string) => void;
+  setPromptOptions: (options: PromptOptions) => void;
   loadGeneration: (generation: GenerationResult) => void;
   setGithubUrl: (url: string) => void;
   resetWorkspace: () => void;
@@ -47,6 +63,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   pages: defaultEditorPages,
   activePageId: defaultEditorPages[0].id,
   prompt: "",
+  promptOptions: emptyPromptOptions,
   specification: null,
   generationId: null,
   generationError: null,
@@ -66,11 +83,12 @@ export const useEditorStore = create<EditorState>((set) => ({
     })),
   setActivePage: (id) => set({ activePageId: id }),
   setPrompt: (prompt) => set({ prompt }),
+  setPromptOptions: (promptOptions) => set({ promptOptions }),
   loadGeneration: (generation) => {
     if (generation.status === "failed") {
       set({
         generationId: generation.id,
-        prompt: generation.prompt,
+        ...splitPrompt(generation.prompt),
         specification: null,
         files: [],
         activeFilePath: null,
@@ -83,6 +101,8 @@ export const useEditorStore = create<EditorState>((set) => ({
     if (generation.status !== "completed") {
       return;
     }
+    // A finished version empties the composer: the next prompt is an edit,
+    // and the version's own prompt stays visible in the thread.
     const pages = (generation.specification.pages ?? []).map((page) => ({
       id: page.route === "/" ? "home" : page.route.replace(/^\//, "").replaceAll("/", "-"),
       name: page.name,
@@ -90,7 +110,8 @@ export const useEditorStore = create<EditorState>((set) => ({
     }));
     set({
       generationId: generation.id,
-      prompt: generation.prompt,
+      prompt: "",
+      promptOptions: emptyPromptOptions,
       specification: generation.specification,
       files: generation.files,
       activeFilePath: generation.files[0]?.path ?? null,
@@ -109,6 +130,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       pages: defaultEditorPages,
       activePageId: defaultEditorPages[0].id,
       prompt: "",
+      promptOptions: emptyPromptOptions,
       specification: null,
       generationId: null,
       generationError: null,

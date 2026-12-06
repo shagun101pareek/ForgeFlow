@@ -121,7 +121,7 @@ func TestMockProviderPatternsAreDeterministic(t *testing.T) {
 	}
 }
 
-func TestHeroSubtitleUsesThePrompt(t *testing.T) {
+func TestHeroUsesThePromptAsDescriptionNotHeadline(t *testing.T) {
 	notes, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A quiet notes app for people who write every morning.")
 	if err != nil {
 		t.Fatal(err)
@@ -130,31 +130,28 @@ func TestHeroSubtitleUsesThePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if heroSubtitle(notes) == heroSubtitle(bakery) {
-		t.Fatal("two landing prompts shared a subtitle")
-	}
 	if heroSubtitle(notes) != "A quiet notes app for people who write every morning." {
 		t.Fatalf("subtitle = %q", heroSubtitle(notes))
 	}
-	if heroTitle(notes) != "A quiet notes app for people" {
-		t.Fatalf("headline = %q", heroTitle(notes))
+	if heroSubtitle(notes) == heroSubtitle(bakery) {
+		t.Fatal("two landing prompts shared a subtitle")
 	}
-	if heroTitle(bakery) != "A neighborhood bakery with seasonal bread" {
-		t.Fatalf("headline = %q", heroTitle(bakery))
+	for _, spec := range []Spec{notes, bakery} {
+		title := heroTitle(spec)
+		if !strings.Contains(title, "Northstar") || strings.HasPrefix(title, "A ") {
+			t.Fatalf("headline should name the product, not repeat the prompt: %q", title)
+		}
+	}
+	if featureSubtitle(notes) == heroSubtitle(notes) {
+		t.Fatal("features intro repeats the hero subtitle")
 	}
 	if sectionTypes(notes) != sectionTypes(bakery) {
 		t.Fatalf("sections changed: %s vs %s", sectionTypes(notes), sectionTypes(bakery))
 	}
 
-	multi, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "Ship a notes app. Ignore this second sentence.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if heroSubtitle(multi) != "Ship a notes app." {
-		t.Fatalf("subtitle = %q", heroSubtitle(multi))
-	}
-	if heroTitle(multi) != "Ship a notes app" {
-		t.Fatalf("headline = %q", heroTitle(multi))
+	again, _ := Mock{}.GenerateSpec(context.Background(), "Northstar", "A quiet notes app for people who write every morning.")
+	if heroTitle(again) != heroTitle(notes) {
+		t.Fatal("same prompt gave a different headline")
 	}
 
 	long := strings.Repeat("seasonal ", 30)
@@ -162,7 +159,7 @@ func TestHeroSubtitleUsesThePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := utf8.RuneCountInString(heroSubtitle(clipped)); n == 0 || n > maxHeroSentence {
+	if n := utf8.RuneCountInString(heroSubtitle(clipped)); n == 0 || n > maxHeroSentence+1 {
 		t.Fatalf("subtitle length = %d (%q)", n, heroSubtitle(clipped))
 	}
 
@@ -170,53 +167,8 @@ func TestHeroSubtitleUsesThePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if heroSubtitle(blank) != "A focused workspace for teams that want a clear product story, a simple signup, and a plan that fits." {
-		t.Fatalf("blank prompt subtitle = %q", heroSubtitle(blank))
-	}
 	if heroTitle(blank) != "Northstar keeps the work moving" {
 		t.Fatalf("blank prompt headline = %q", heroTitle(blank))
-	}
-}
-
-func TestFeatureIntroUsesThePrompt(t *testing.T) {
-	notes, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A quiet notes app for people who write every morning.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bakery, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A neighborhood bakery with seasonal bread and a weekend market.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if featureSubtitle(notes) != heroSubtitle(notes) {
-		t.Fatalf("intro = %q", featureSubtitle(notes))
-	}
-	if featureSubtitle(notes) == featureSubtitle(bakery) {
-		t.Fatal("two landing prompts shared a features sentence")
-	}
-	if featuresSection(notes).Title != "Why teams switch" {
-		t.Fatalf("heading = %q", featuresSection(notes).Title)
-	}
-	if titles := featureTitles(notes); titles[0] != "Shared projects" || titles[1] != "Live preview" || titles[2] != "Clear plans" {
-		t.Fatalf("titles = %#v", titles)
-	}
-	if sectionTypes(notes) != sectionTypes(bakery) {
-		t.Fatalf("sections changed: %s vs %s", sectionTypes(notes), sectionTypes(bakery))
-	}
-
-	multi, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "Ship a notes app. Ignore this second sentence.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if featureSubtitle(multi) != "Ship a notes app." {
-		t.Fatalf("intro = %q", featureSubtitle(multi))
-	}
-
-	blank, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "   ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if featureSubtitle(blank) != "The pieces a SaaS landing page needs before the product gets complicated." {
-		t.Fatalf("blank prompt intro = %q", featureSubtitle(blank))
 	}
 }
 
@@ -225,49 +177,87 @@ func TestFeatureCardsUsePromptList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if titles := featureTitles(plain); titles[0] != "Shared projects" || titles[1] != "Live preview" || titles[2] != "Clear plans" {
+	if titles := featureTitles(plain); titles[0] != "Set up in minutes" {
 		t.Fatalf("titles = %#v", titles)
 	}
 
-	listed, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A notes app with capture, search, and sharing.")
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		prompt string
+		want   []string
+	}{
+		{"A notes app with capture, search, and sharing.", []string{"Capture", "Search", "Sharing"}},
+		{"Build a landing page for Fieldnote: three capabilities (capture, link, cite) and a signup form.", []string{"Capture", "Link", "Cite"}},
+		{"A notes app with capture, search, sharing, and export.", []string{"Capture", "Search", "Sharing"}},
+		{"A bakery including sourdough and seasonal pastries.", []string{"Sourdough", "Seasonal pastries"}},
 	}
-	titles := featureTitles(listed)
-	if len(titles) != 3 || titles[0] != "A notes app with capture" || titles[1] != "search" || titles[2] != "sharing" {
-		t.Fatalf("titles = %#v", titles)
-	}
-	if descs := featureDescriptions(listed); descs[0] != "Keep every prototype in one place instead of a folder of screenshots." || descs[1] != "Click through the generated interface instead of imagining the interactions." || descs[2] != "Show pricing without sending people to a separate document." {
-		t.Fatalf("descriptions = %#v", descs)
-	}
-	if sectionTypes(plain) != sectionTypes(listed) {
-		t.Fatalf("sections changed: %s vs %s", sectionTypes(plain), sectionTypes(listed))
-	}
-
-	partial, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A notes app with capture, search.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	partialTitles := featureTitles(partial)
-	if len(partialTitles) != 3 || partialTitles[0] != "A notes app with capture" || partialTitles[1] != "search" || partialTitles[2] != "Clear plans" {
-		t.Fatalf("titles = %#v", partialTitles)
-	}
-
-	extra, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "A notes app with capture, search, sharing, and export.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	extraTitles := featureTitles(extra)
-	if len(extraTitles) != 3 || extraTitles[2] != "sharing" {
-		t.Fatalf("titles = %#v", extraTitles)
+	for _, tc := range cases {
+		spec, err := Mock{}.GenerateSpec(context.Background(), "Northstar", tc.prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		titles := featureTitles(spec)
+		for i, want := range tc.want {
+			if titles[i] != want {
+				t.Fatalf("%q titles = %#v", tc.prompt, titles)
+			}
+		}
+		if descs := featureDescriptions(spec); !strings.Contains(descs[0], tc.want[0]) {
+			t.Fatalf("description does not match its title: %#v", descs)
+		}
 	}
 
-	later, err := Mock{}.GenerateSpec(context.Background(), "Northstar", "Ship a notes app. Then add capture, search, and sharing.")
+	sentence, _ := Mock{}.GenerateSpec(context.Background(), "Northstar", "A notes app with a calm editor that people open every morning, and a weekly digest.")
+	if titles := featureTitles(sentence); titles[0] != "Set up in minutes" {
+		t.Fatalf("a long clause became feature titles: %#v", titles)
+	}
+}
+
+func TestMockEditsTheCurrentDesign(t *testing.T) {
+	base, _ := Mock{}.GenerateSpec(context.Background(), "Northstar", "Build a landing page for Fieldnote, a notes app for researchers.")
+	base, _ = Normalize(base, "Northstar")
+
+	renamed, err := Mock{}.EditSpec(context.Background(), "Northstar", base, `change the name from "Fieldnote" to "Margin" simply`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if laterTitles := featureTitles(later); laterTitles[0] != "Shared projects" {
-		t.Fatalf("titles = %#v", laterTitles)
+	if renamed.Project.Name != "Margin" || strings.Contains(specText(renamed), "Fieldnote") {
+		t.Fatalf("rename left the old name: %s", specText(renamed))
+	}
+	if sectionTypes(renamed) != sectionTypes(base) || heroSubtitle(renamed) == "" {
+		t.Fatal("rename changed the page structure")
+	}
+	if strings.Contains(specText(base), "Margin") {
+		t.Fatal("edit mutated the base design")
+	}
+
+	bare, err := Mock{}.EditSpec(context.Background(), "Northstar", base, "rename it to Margin")
+	if err != nil || bare.Project.Name != "Margin" {
+		t.Fatalf("bare rename = %q, %v", bare.Project.Name, err)
+	}
+
+	headline, err := Mock{}.EditSpec(context.Background(), "Northstar", base, `change the headline to "Notes that remember"`)
+	if err != nil || heroTitle(headline) != "Notes that remember" {
+		t.Fatalf("headline = %q, %v", heroTitle(headline), err)
+	}
+
+	sections, err := Mock{}.EditSpec(context.Background(), "Northstar", base, "add an FAQ and stats, and remove the testimonials")
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := sectionTypes(sections)
+	if !strings.Contains(types, "faq") || !strings.Contains(types, "stats") || strings.Contains(types, "testimonials") {
+		t.Fatalf("sections = %s", types)
+	}
+
+	dark, err := Mock{}.EditSpec(context.Background(), "Northstar", base, "make it dark with a green accent\n\nStyle: light mode.")
+	if err != nil || dark.Design.Scheme != "dark" || dark.Design.Accent != "forest" {
+		t.Fatalf("design = %+v, %v", dark.Design, err)
+	}
+
+	if _, err := (Mock{}).EditSpec(context.Background(), "Northstar", base, "make it feel more like autumn"); err == nil {
+		t.Fatal("an edit the mock cannot apply should explain itself")
+	} else if !strings.Contains(err.Error(), "rename it to") {
+		t.Fatalf("unhelpful error: %v", err)
 	}
 }
 

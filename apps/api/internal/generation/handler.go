@@ -29,6 +29,9 @@ func NewHandler(queries *db.Queries, generator GenerationProvider) *Handler {
 type generateRequest struct {
 	ProjectID string `json:"projectId"`
 	Prompt    string `json:"prompt"`
+	// BaseGenerationID, when set, makes the prompt an edit of that version's
+	// design instead of a new design.
+	BaseGenerationID string `json:"baseGenerationId"`
 }
 
 func (h *Handler) Create(c *fiber.Ctx) error {
@@ -64,6 +67,33 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return respond.Error(c, fiber.StatusInternalServerError, "could not load project")
 	}
 
+	var base *Spec
+	if body.BaseGenerationID != "" {
+		baseID, err := uuid.Parse(body.BaseGenerationID)
+		if err != nil {
+			return respond.Error(c, fiber.StatusBadRequest, "invalid base generation id")
+		}
+		baseRow, err := h.queries.GetGenerationForUser(c.Context(), db.GetGenerationForUserParams{
+			ID:        baseID,
+			ProjectID: project.ID,
+			UserID:    userID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return respond.Error(c, fiber.StatusNotFound, "base generation not found")
+			}
+			return respond.Error(c, fiber.StatusInternalServerError, "could not load base generation")
+		}
+		if baseRow.Status != "completed" {
+			return respond.Error(c, fiber.StatusConflict, "base generation is not ready to edit")
+		}
+		var spec Spec
+		if err := json.Unmarshal(baseRow.Specification, &spec); err != nil || len(spec.Pages) == 0 {
+			return respond.Error(c, fiber.StatusConflict, "base generation has no design to edit")
+		}
+		base = &spec
+	}
+
 	row, err := h.queries.CreateGeneration(c.Context(), db.CreateGenerationParams{
 		ProjectID: project.ID,
 		Prompt:    prompt,
@@ -72,7 +102,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return respond.Error(c, fiber.StatusInternalServerError, "could not save generation")
 	}
 
-	go h.runGeneration(row.ID, project.ID, userID, project.Name, prompt)
+	go h.runGeneration(row.ID, project.ID, userID, project.Name, prompt, base)
 
 	return c.Status(fiber.StatusAccepted).JSON(generationFromRow(row))
 }

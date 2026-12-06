@@ -1,10 +1,11 @@
 package generation
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
-	"strconv"
+	"regexp"
 	"strings"
-	"unicode"
 )
 
 type File struct {
@@ -12,6 +13,9 @@ type File struct {
 	Code string `json:"code"`
 }
 
+// GenerateFiles turns a normalized spec into a two-file React app: App.js holds
+// the site content as data plus a small interactive component runtime, and
+// styles.css holds the design system that the spec's design fields select.
 func GenerateFiles(spec Spec) []File {
 	return []File{
 		{Path: "/App.js", Code: generateApp(spec)},
@@ -19,34 +23,91 @@ func GenerateFiles(spec Spec) []File {
 	}
 }
 
-func generateApp(spec Spec) string {
-	var b strings.Builder
-	theme := themeClass(spec)
-	b.WriteString(fmt.Sprintf(`import "./styles.css";
-import { useState } from "react";
-
-const INITIAL_ROUTE = "/";
-
-export default function App() {
-  const [route, setRoute] = useState(INITIAL_ROUTE);
-  const [notice, setNotice] = useState("");
-
-  return (
-    <div className="app %s">
-`, theme))
-
-	used := map[string]struct{}{"App": {}, "Nav": {}}
-	names := make([]string, len(spec.Pages))
-	for i, page := range spec.Pages {
-		names[i] = uniqueComponent(page.Name, used)
-		b.WriteString(fmt.Sprintf("      {route === %s ? <%s route={route} setRoute={setRoute} notice={notice} setNotice={setNotice} /> : null}\n", jsString(page.Route), names[i]))
-	}
-
-	b.WriteString(`    </div>
-  );
+type siteData struct {
+	Brand   string     `json:"brand"`
+	Eyebrow string     `json:"eyebrow"`
+	Pages   []sitePage `json:"pages"`
 }
 
+type sitePage struct {
+	Name     string        `json:"name"`
+	Route    string        `json:"route"`
+	CTA      bool          `json:"cta,omitempty"`
+	Sections []siteSection `json:"sections"`
+}
+
+type siteSection struct {
+	Type      string      `json:"type"`
+	Layout    string      `json:"layout,omitempty"`
+	Variant   string      `json:"variant,omitempty"`
+	Title     string      `json:"title,omitempty"`
+	Subtitle  string      `json:"subtitle,omitempty"`
+	Primary   *siteAction `json:"primary,omitempty"`
+	Secondary *siteAction `json:"secondary,omitempty"`
+	Image     string      `json:"image,omitempty"`
+	Items     []siteItem  `json:"items,omitempty"`
+}
+
+type siteAction struct {
+	Label string `json:"label"`
+	Route string `json:"route,omitempty"`
+}
+
+type siteItem struct {
+	Title       string   `json:"title,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Price       string   `json:"price,omitempty"`
+	Route       string   `json:"route,omitempty"`
+	Featured    bool     `json:"featured,omitempty"`
+	Features    []string `json:"features,omitempty"`
+}
+
+var (
+	ctaRoutePattern    = regexp.MustCompile(`sign-?up|register|join|contact|start|get-started|book|demo|waitlist`)
+	contactFormPattern = regexp.MustCompile(`(?i)\b(contact|message|send|enquir|inquir|book|hire|reach)`)
+)
+
+func generateApp(spec Spec) string {
+	site := buildSite(spec)
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(site)
+
+	var b strings.Builder
+	b.WriteString(`import "./styles.css";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+
+const INITIAL_ROUTE = "/";
 `)
+	b.WriteString(fmt.Sprintf("const APP_CLASS = %s;\n\n", jsString(appClass(spec))))
+	b.WriteString("// Site content. Edit copy, items, and routes here; the components below render it.\n")
+	b.WriteString("const SITE = ")
+	b.WriteString(strings.TrimRight(data.String(), "\n"))
+	b.WriteString(";\n")
+	b.WriteString(appRuntime)
+	return b.String()
+}
+
+func buildSite(spec Spec) siteData {
+	routes := make(map[string]struct{}, len(spec.Pages))
+	for _, page := range spec.Pages {
+		routes[page.Route] = struct{}{}
+	}
+	validRoute := func(route string) string {
+		if _, ok := routes[route]; ok {
+			return route
+		}
+		return ""
+	}
+	action := func(label, route string) *siteAction {
+		label = strings.TrimSpace(label)
+		if label == "" {
+			return nil
+		}
+		return &siteAction{Label: label, Route: validRoute(route)}
+	}
 
 	brand := spec.Project.Name
 	for _, page := range spec.Pages {
@@ -57,52 +118,139 @@ export default function App() {
 		}
 	}
 
-	b.WriteString("function Nav({ route, setRoute, setNotice }) {\n  const links = [\n")
-	for _, page := range spec.Pages {
-		b.WriteString(fmt.Sprintf("    { label: %s, route: %s },\n", jsString(page.Name), jsString(page.Route)))
+	site := siteData{
+		Brand:   brand,
+		Eyebrow: eyebrowFor(themeClass(spec), brand),
+		Pages:   make([]sitePage, 0, len(spec.Pages)),
 	}
-	b.WriteString(fmt.Sprintf(`  ];
-  return (
-    <header className="nav">
-      <button type="button" className="brand" onClick={() => { setNotice(""); setRoute("/"); }}>%s</button>
-      <nav className="links">
-        {links.map((link) => (
-          <button
-            key={link.route}
-            type="button"
-            className={route === link.route ? "link active" : "link"}
-            onClick={() => { setNotice(""); setRoute(link.route); }}
-          >
-            {link.label}
-          </button>
-        ))}
-      </nav>
-    </header>
-  );
-}
-
-`, jsText(brand)))
-
-	routes := make(map[string]struct{}, len(spec.Pages))
-	for _, page := range spec.Pages {
-		routes[page.Route] = struct{}{}
-	}
-
+	ctaMarked := false
 	for i, page := range spec.Pages {
-		b.WriteString(fmt.Sprintf("function %s({ route, setRoute, notice, setNotice }) {\n  return (\n    <>\n      <Nav route={route} setRoute={setRoute} setNotice={setNotice} />\n      <main>\n", names[i]))
+		out := sitePage{Name: page.Name, Route: page.Route, Sections: []siteSection{}}
+		if i > 0 && !ctaMarked && len(spec.Pages) > 1 && ctaRoutePattern.MatchString(page.Route) {
+			out.CTA = true
+			ctaMarked = true
+		}
 		for _, section := range page.Sections {
 			if section.Type == "navbar" {
 				continue
 			}
-			b.WriteString(renderSection(section, routes, theme))
+			s := siteSection{
+				Type:      section.Type,
+				Title:     section.Title,
+				Subtitle:  section.Subtitle,
+				Primary:   action(section.PrimaryLabel, section.PrimaryRoute),
+				Secondary: action(section.SecondaryLabel, section.SecondaryRoute),
+			}
+			switch section.Type {
+			case "hero":
+				s.Layout = heroLayout(section.Layout)
+				if strings.HasPrefix(section.Image, "data:image/") {
+					s.Image = section.Image
+				}
+			case "features":
+				s.Layout = featureLayout(section.Layout)
+			case "signup":
+				if s.Title == "" {
+					s.Title = "Create an account"
+				}
+				if s.Primary == nil {
+					s.Primary = &siteAction{Label: "Create account"}
+				}
+				if contactFormPattern.MatchString(s.Title + " " + s.Primary.Label) {
+					s.Variant = "contact"
+				}
+			}
+			s.Items = siteItems(section, validRoute)
+			out.Sections = append(out.Sections, s)
 		}
-		b.WriteString("      </main>\n    </>\n  );\n}\n\n")
+		site.Pages = append(site.Pages, out)
 	}
+	return site
+}
 
-	return b.String()
+func siteItems(section Section, validRoute func(string) string) []siteItem {
+	if len(section.Items) == 0 {
+		return nil
+	}
+	featured := -1
+	if section.Type == "pricing" {
+		for i, item := range section.Items {
+			if item.Featured {
+				featured = i
+				break
+			}
+		}
+		if featured == -1 && len(section.Items) >= 3 {
+			featured = len(section.Items) / 2
+		}
+	}
+	items := make([]siteItem, 0, len(section.Items))
+	for i, item := range section.Items {
+		out := siteItem{
+			Title:       item.Title,
+			Description: item.Description,
+			Price:       item.Price,
+			Route:       validRoute(item.Route),
+		}
+		if section.Type == "pricing" {
+			out.Featured = i == featured
+			out.Features = featureList(item.Description)
+			out.Description = ""
+		}
+		items = append(items, out)
+	}
+	return items
+}
+
+func appClass(spec Spec) string {
+	classes := []string{"app", themeClass(spec)}
+	if spec.Design.Density != "" {
+		classes = append(classes, "density-"+spec.Design.Density)
+	}
+	accent := spec.Design.Accent
+	if accent == "" {
+		accent = defaultAccent(themeClass(spec))
+	}
+	classes = append(classes, "accent-"+accent)
+	typeface := spec.Design.Type
+	if typeface == "" && themeClass(spec) == "theme-portfolio" {
+		typeface = "serif"
+	}
+	if typeface != "" {
+		classes = append(classes, "type-"+typeface)
+	}
+	scheme := spec.Design.Scheme
+	if scheme == "" {
+		scheme = "light"
+	}
+	classes = append(classes, "scheme-"+scheme)
+	return strings.Join(classes, " ")
+}
+
+func defaultAccent(theme string) string {
+	switch theme {
+	case "theme-dashboard":
+		return "indigo"
+	case "theme-portfolio":
+		return "clay"
+	case "theme-pricing":
+		return "forest"
+	default:
+		return "violet"
+	}
 }
 
 func themeClass(spec Spec) string {
+	switch spec.Design.Mood {
+	case "editorial":
+		return "theme-portfolio"
+	case "operational":
+		return "theme-dashboard"
+	case "product":
+		return "theme-landing"
+	case "commercial":
+		return "theme-pricing"
+	}
 	hasStats := false
 	pricingOnHome := false
 	hasPricing := false
@@ -132,6 +280,10 @@ func themeClass(spec Spec) string {
 }
 
 func eyebrow(theme string) string {
+	return eyebrowFor(theme, "")
+}
+
+func eyebrowFor(theme, brand string) string {
 	switch theme {
 	case "theme-dashboard":
 		return "Overview"
@@ -140,463 +292,759 @@ func eyebrow(theme string) string {
 	case "theme-pricing":
 		return "Plans"
 	default:
+		if brand != "" {
+			return "Introducing " + brand
+		}
 		return "Product"
 	}
 }
 
-func renderSection(section Section, routes map[string]struct{}, theme string) string {
-	switch section.Type {
-	case "hero":
-		return fmt.Sprintf(`        <section className="hero">
-          %s
-          <p className="eyebrow">%s</p>
-          <h1>%s</h1>
-          %s
-          <div className="actions">
-            %s
-            %s
-          </div>
-        </section>
-`, heroImage(section.Image), jsText(eyebrow(theme)), jsText(section.Title), paragraph(section.Subtitle), actionButton("btn", section.PrimaryLabel, section.PrimaryRoute, routes), actionButton("btn secondary", section.SecondaryLabel, section.SecondaryRoute, routes))
-	case "features":
-		return fmt.Sprintf(`        <section className="section">
-          <h2>%s</h2>
-          %s
-          <div className="grid">
-            %s
-          </div>
-        </section>
-`, jsText(section.Title), paragraph(section.Subtitle), featureCards(section.Items))
-	case "pricing":
-		return fmt.Sprintf(`        <section className="section">
-          <h2>%s</h2>
-          %s
-          <div className="grid">
-            %s
-          </div>
-        </section>
-`, jsText(section.Title), paragraph(section.Subtitle), pricingCards(section.Items, routes))
-	case "testimonials":
-		return fmt.Sprintf(`        <section className="section">
-          <h2>%s</h2>
-          <div className="grid">
-            %s
-          </div>
-        </section>
-`, jsText(section.Title), testimonialCards(section.Items))
-	case "stats":
-		return fmt.Sprintf(`        <section className="stats">
-          %s
-        </section>
-`, statItems(section.Items))
-	case "faq":
-		return fmt.Sprintf(`        <section className="section">
-          <h2>%s</h2>
-          <div className="faq">
-            %s
-          </div>
-        </section>
-`, jsText(section.Title), faqItems(section.Items))
-	case "signup":
-		label := section.PrimaryLabel
-		if label == "" {
-			label = "Create account"
-		}
-		title := section.Title
-		if title == "" {
-			title = "Create an account"
-		}
-		return fmt.Sprintf(`        <section className="section narrow">
-          <h2>%s</h2>
-          %s
-          <form className="form" onSubmit={(event) => { event.preventDefault(); setNotice("Account created. You can keep exploring."); }}>
-            <label>Name<input name="name" autoComplete="name" required /></label>
-            <label>Email<input type="email" name="email" autoComplete="email" required /></label>
-            <label>Password<input type="password" name="password" autoComplete="new-password" minLength={8} required /></label>
-            <button type="submit" className="btn">%s</button>
-          </form>
-          {notice ? <p className="notice">{notice}</p> : null}
-        </section>
-`, jsText(title), paragraph(section.Subtitle), jsText(label))
-	case "cta":
-		return fmt.Sprintf(`        <section className="cta">
-          <h2>%s</h2>
-          %s
-          %s
-        </section>
-`, jsText(section.Title), paragraph(section.Subtitle), actionButton("btn", section.PrimaryLabel, section.PrimaryRoute, routes))
-	case "footer":
-		return fmt.Sprintf(`        <footer className="footer">
-          <strong>%s</strong>
-          %s
-        </footer>
-`, jsText(section.Title), paragraph(section.Subtitle))
+func heroLayout(layout string) string {
+	switch layout {
+	case "split", "centered", "statement":
+		return layout
 	default:
-		return ""
+		return "statement"
 	}
 }
 
-func featureCards(items []Item) string {
-	var b strings.Builder
-	for _, item := range items {
-		b.WriteString(fmt.Sprintf(`            <article className="card">
-              <h3>%s</h3>
-              %s
-            </article>
-`, jsText(item.Title), paragraph(item.Description)))
+func featureLayout(layout string) string {
+	switch layout {
+	case "list", "bento", "cards":
+		return layout
+	default:
+		return "cards"
 	}
-	return b.String()
 }
 
-func pricingCards(items []Item, routes map[string]struct{}) string {
-	var b strings.Builder
-	for i, item := range items {
-		className := "card price"
-		if len(items) >= 3 && i == len(items)/2 {
-			className = "card price featured"
-		}
-		b.WriteString(fmt.Sprintf(`            <article className="%s">
-              <h3>%s</h3>
-              <p className="amount">%s</p>
-              <ul>
-                %s
-              </ul>
-              %s
-            </article>
-`, className, jsText(item.Title), jsText(item.Price), featureList(item.Description), actionButton("btn", "Choose "+item.Title, item.Route, routes)))
-	}
-	return b.String()
-}
-
-func testimonialCards(items []Item) string {
-	var b strings.Builder
-	for _, item := range items {
-		b.WriteString(fmt.Sprintf(`            <blockquote className="card">
-              %s
-              <footer>%s</footer>
-            </blockquote>
-`, paragraph(item.Description), jsText(item.Title)))
-	}
-	return b.String()
-}
-
-func statItems(items []Item) string {
-	var b strings.Builder
-	for _, item := range items {
-		b.WriteString(fmt.Sprintf(`          <div>
-            <strong>%s</strong>
-            <span>%s</span>
-          </div>
-`, jsText(item.Title), jsText(item.Description)))
-	}
-	return b.String()
-}
-
-func faqItems(items []Item) string {
-	var b strings.Builder
-	for _, item := range items {
-		b.WriteString(fmt.Sprintf(`            <details>
-              <summary>%s</summary>
-              %s
-            </details>
-`, jsText(item.Title), paragraph(item.Description)))
-	}
-	return b.String()
-}
-
-func featureList(description string) string {
+func featureList(description string) []string {
 	parts := strings.Split(description, "|")
-	var b strings.Builder
+	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
+		if part != "" {
+			out = append(out, part)
 		}
-		b.WriteString(fmt.Sprintf("                <li>%s</li>\n", jsText(part)))
 	}
-	return b.String()
-}
-
-func actionButton(className, label, route string, routes map[string]struct{}) string {
-	label = strings.TrimSpace(label)
-	if label == "" {
-		return ""
-	}
-	if _, ok := routes[route]; !ok {
-		route = ""
-	}
-	if route == "" {
-		return fmt.Sprintf(`<button type="button" className=%s onClick={() => setNotice(%s)}>%s</button>`, jsString(className), jsString("Thanks"), jsText(label))
-	}
-	return fmt.Sprintf(`<button type="button" className=%s onClick={() => { setNotice(""); setRoute(%s); }}>%s</button>`, jsString(className), jsString(route), jsText(label))
-}
-
-func heroImage(src string) string {
-	if !strings.HasPrefix(src, "data:image/") {
-		return ""
-	}
-	return fmt.Sprintf(`<img className="hero-image" alt="" src={%s} />`, jsString(src))
-}
-
-func paragraph(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
-	}
-	return "<p>" + jsText(value) + "</p>"
-}
-
-func jsText(value string) string {
-	return "{" + jsString(value) + "}"
+	return out
 }
 
 func jsString(value string) string {
-	return strconv.Quote(value)
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
 }
 
-func uniqueComponent(name string, used map[string]struct{}) string {
-	var b strings.Builder
-	upper := true
-	for _, r := range name {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if upper {
-				b.WriteRune(unicode.ToUpper(r))
-				upper = false
-			} else {
-				b.WriteRune(r)
-			}
-			continue
-		}
-		upper = true
-	}
-	result := b.String()
-	if result == "" {
-		result = "Page"
-	} else if unicode.IsDigit([]rune(result)[0]) {
-		result = "Page" + result
-	}
-	base := result
-	for i := 2; ; i++ {
-		if _, exists := used[result]; !exists {
-			used[result] = struct{}{}
-			return result
-		}
-		result = fmt.Sprintf("%s%d", base, i)
-	}
+// appRuntime renders SITE. It is plain React with no dependencies so the
+// preview runs in Sandpack and the exported project builds as-is.
+const appRuntime = `
+const SiteContext = createContext(null);
+const useSite = () => useContext(SiteContext);
+
+export default function App() {
+  const [route, setRoute] = useState(INITIAL_ROUTE);
+  const [toast, setToast] = useState(null);
+  const [plan, setPlan] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const toastTimer = useRef(0);
+  const page = SITE.pages.find((item) => item.route === route) || SITE.pages[0];
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  function go(next) {
+    if (!next || !SITE.pages.some((item) => item.route === next)) {
+      return;
+    }
+    setMenuOpen(false);
+    setRoute(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function notify(message) {
+    window.clearTimeout(toastTimer.current);
+    setToast({ id: Date.now(), message });
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+  }
+
+  return (
+    <SiteContext.Provider value={{ route, go, notify, plan, setPlan }}>
+      <div className={APP_CLASS}>
+        <Nav menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
+        <main key={page.route} className="page">
+          {page.sections.map((section, index) => (
+            <Section key={index} section={section} />
+          ))}
+        </main>
+        {toast ? (
+          <div key={toast.id} className="toast" role="status">
+            <Icon name="check" />
+            {toast.message}
+          </div>
+        ) : null}
+      </div>
+    </SiteContext.Provider>
+  );
 }
 
-const appCSS = `:root {
-  color-scheme: light;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  color: #172033;
-  background: #f6f7fb;
+function Section({ section }) {
+  switch (section.type) {
+    case "hero":
+      return <Hero section={section} />;
+    case "features":
+      return <Features section={section} />;
+    case "stats":
+      return <Stats section={section} />;
+    case "pricing":
+      return <Pricing section={section} />;
+    case "testimonials":
+      return <Testimonials section={section} />;
+    case "faq":
+      return <Faq section={section} />;
+    case "signup":
+      return <Signup section={section} />;
+    case "cta":
+      return <Cta section={section} />;
+    case "footer":
+      return <Footer section={section} />;
+    default:
+      return null;
+  }
 }
 
-* { box-sizing: border-box; }
+function Nav({ menuOpen, setMenuOpen }) {
+  const { route, go } = useSite();
+  const [scrolled, setScrolled] = useState(false);
+  const links = SITE.pages.filter((item) => !item.cta);
+  const cta = SITE.pages.find((item) => item.cta);
 
-body { margin: 0; }
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
-button, input { font: inherit; }
-
-.app { min-height: 100vh; }
-
-.nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 24px;
-  background: #ffffff;
-  border-bottom: 1px solid #e6e8f0;
-  position: sticky;
-  top: 0;
+  return (
+    <header className={"nav" + (scrolled ? " is-scrolled" : "") + (menuOpen ? " is-open" : "")}>
+      <div className="nav-inner">
+        <button type="button" className="brand" onClick={() => go("/")}>
+          <span className="brand-mark" aria-hidden="true">{SITE.brand.charAt(0)}</span>
+          {SITE.brand}
+        </button>
+        <nav className="links" aria-label="Main">
+          {links.map((link) => (
+            <button
+              key={link.route}
+              type="button"
+              className={route === link.route ? "link active" : "link"}
+              onClick={() => go(link.route)}
+            >
+              {link.name}
+            </button>
+          ))}
+          {cta ? (
+            <button type="button" className="btn btn-primary btn-sm nav-cta" onClick={() => go(cta.route)}>
+              {cta.name}
+            </button>
+          ) : null}
+        </nav>
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <span />
+          <span />
+        </button>
+      </div>
+    </header>
+  );
 }
 
-.brand, .link, .btn {
-  border: 0;
-  cursor: pointer;
-  background: transparent;
+function Reveal({ as: Tag = "section", className = "", children }) {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !("IntersectionObserver" in window)) {
+      setShown(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShown(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <Tag ref={ref} className={"reveal " + (shown ? "is-in " : "") + className}>
+      {children}
+    </Tag>
+  );
 }
 
-.brand { font-weight: 700; font-size: 16px; color: #172033; }
-
-.links { display: flex; gap: 8px; flex-wrap: wrap; }
-
-.link { color: #526075; padding: 8px 10px; border-radius: 999px; }
-
-.link.active, .link:hover { background: #eef2ff; color: #243056; }
-
-main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
-
-.hero { padding: 48px 0 24px; }
-
-.hero-image { display: block; width: 100%; max-height: 280px; object-fit: cover; border-radius: 16px; margin-bottom: 24px; }
-
-.eyebrow {
-  margin: 0 0 12px;
-  color: #4452d6;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+function SectionHead({ label, title, subtitle }) {
+  if (!title && !subtitle) {
+    return null;
+  }
+  return (
+    <div className="section-head">
+      {label ? <p className="section-label">{label}</p> : null}
+      {title ? <h2>{title}</h2> : null}
+      {subtitle ? <p>{subtitle}</p> : null}
+    </div>
+  );
 }
 
-h1, h2, h3 { margin: 0; letter-spacing: -0.03em; }
-
-h1 { font-size: 48px; line-height: 1.05; max-width: 14ch; }
-
-h2 { font-size: 32px; }
-
-.hero p, .section p, .cta p { color: #526075; line-height: 1.6; }
-
-.actions, .grid, .stats { display: flex; gap: 16px; flex-wrap: wrap; }
-
-.actions { margin-top: 24px; }
-
-.btn {
-  background: #243056;
-  color: white;
-  border-radius: 999px;
-  padding: 12px 18px;
+function Action({ action, variant = "primary" }) {
+  const { go, notify } = useSite();
+  if (!action || !action.label) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className={"btn btn-" + variant}
+      onClick={() =>
+        action.route ? go(action.route) : notify(action.label + " is a prototype action")
+      }
+    >
+      {action.label}
+      {variant === "primary" ? <Icon name="arrow" /> : null}
+    </button>
+  );
 }
 
-.btn.secondary { background: #e8ebf5; color: #243056; }
-
-.section, .cta { margin-top: 40px; }
-
-.grid { margin-top: 20px; }
-
-.card, .cta, .faq details {
-  background: white;
-  border: 1px solid #e6e8f0;
-  border-radius: 18px;
-  padding: 20px;
+function Hero({ section }) {
+  const layout = section.layout || "statement";
+  return (
+    <Reveal className={"hero hero-" + layout}>
+      <div className="hero-backdrop" aria-hidden="true" />
+      <div className="hero-copy">
+        <p className="eyebrow">
+          <span className="eyebrow-tag">New</span>
+          <span className="eyebrow-dot" aria-hidden="true" />
+          {SITE.eyebrow}
+        </p>
+        <h1>
+          <AccentTitle text={section.title} />
+        </h1>
+        {section.subtitle ? <p className="lead">{section.subtitle}</p> : null}
+        <div className="actions">
+          <Action action={section.primary} />
+          <Action action={section.secondary} variant="ghost" />
+        </div>
+      </div>
+      {section.image ? (
+        <img className="hero-image" alt="" src={section.image} />
+      ) : layout === "split" ? (
+        <Showcase />
+      ) : null}
+    </Reveal>
+  );
 }
 
-.card { flex: 1 1 220px; }
-
-.price .amount { font-size: 28px; color: #172033; font-weight: 700; }
-
-.card ul { padding-left: 18px; color: #526075; }
-
-.stats { margin-top: 28px; }
-
-.stats div {
-  background: white;
-  border-radius: 18px;
-  padding: 18px 20px;
-  min-width: 140px;
-  border: 1px solid #e6e8f0;
+// Sets the last words of a headline in the accent face, like a pull quote.
+function AccentTitle({ text }) {
+  const words = (text || "").trim().split(/\s+/);
+  if (words.length < 3) {
+    return text;
+  }
+  const count = words.length > 5 ? 2 : 1;
+  return (
+    <>
+      {words.slice(0, -count).join(" ")}{" "}
+      <em className="accent-words">{words.slice(-count).join(" ")}</em>
+    </>
+  );
 }
 
-.stats strong { display: block; font-size: 28px; }
-
-.stats span, .card footer { color: #526075; }
-
-.faq { display: grid; gap: 12px; margin-top: 16px; }
-
-.faq summary { cursor: pointer; font-weight: 600; }
-
-.narrow { max-width: 460px; }
-
-.form { display: grid; gap: 12px; margin-top: 16px; }
-
-.form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-
-.form input {
-  border: 1px solid #d5d9e6;
-  border-radius: 12px;
-  padding: 10px 12px;
+function Showcase() {
+  const sections = SITE.pages.flatMap((page) => page.sections);
+  const features = sections.find((section) => section.type === "features");
+  const rows = ((features && features.items) || []).slice(0, 3);
+  const bars = [42, 64, 50, 78, 62, 90, 72];
+  return (
+    <div className="showcase" aria-hidden="true">
+      <div className="showcase-window">
+        <div className="showcase-bar">
+          <i />
+          <i />
+          <i />
+          <span>{SITE.brand}</span>
+        </div>
+        <div className="showcase-body">
+          <div className="showcase-chart">
+            {bars.map((height, index) => (
+              <span key={index} style={{ "--h": height + "%", "--i": index }} />
+            ))}
+          </div>
+          {rows.map((row, index) => (
+            <div key={index} className="showcase-row" style={{ "--i": index }}>
+              <span className="showcase-check">
+                <Icon name="check" />
+              </span>
+              <span>{row.title}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="showcase-float">
+        <span className="pulse" />
+        Live preview
+      </div>
+    </div>
+  );
 }
 
-.notice {
-  margin-top: 16px;
-  background: #e9f8ef;
-  color: #146c43;
-  border-radius: 12px;
-  padding: 12px 14px;
+const FEATURE_ICONS = ["spark", "layers", "bolt", "shield", "chart", "heart"];
+
+function Features({ section }) {
+  const layout = section.layout || "cards";
+  const items = section.items || [];
+  return (
+    <Reveal className="section">
+      <SectionHead label="Features" title={section.title} subtitle={section.subtitle} />
+      <div className={"grid grid-" + layout + " stagger"}>
+        {items.map((item, index) => (
+          <article key={index} className="card feature" style={{ "--i": index }}>
+            {layout === "list" ? (
+              <span className="feature-index">{String(index + 1).padStart(2, "0")}</span>
+            ) : (
+              <span className="feature-icon">
+                <Icon name={FEATURE_ICONS[index % FEATURE_ICONS.length]} />
+              </span>
+            )}
+            <h3>{item.title}</h3>
+            {item.description ? <p>{item.description}</p> : null}
+          </article>
+        ))}
+      </div>
+    </Reveal>
+  );
 }
 
-.footer { margin-top: 48px; color: #526075; }
-
-.cta { padding: 28px; }
-
-@media (max-width: 720px) {
-  h1 { font-size: 36px; }
-  .theme-portfolio h1 { font-size: 44px; }
-  .nav { align-items: flex-start; flex-direction: column; }
-  .theme-dashboard .stats { grid-template-columns: 1fr; }
-  .theme-pricing .price.featured { transform: none; }
+function Stats({ section }) {
+  const items = section.items || [];
+  return (
+    <Reveal className="section stats-section">
+      <div className="stats stagger">
+        {items.map((item, index) => (
+          <div key={index} className="stat" style={{ "--i": index }}>
+            <strong>
+              <CountUp value={item.title} />
+            </strong>
+            <span>{item.description}</span>
+            <div className="spark" aria-hidden="true">
+              {[3, 5, 4, 7, 6, 8].map((height, bar) => (
+                <i key={bar} style={{ "--h": (height + ((index + bar) % 3)) * 10 + "%" }} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Reveal>
+  );
 }
 
-.theme-landing {
-  background:
-    radial-gradient(900px 420px at 10% -10%, #dfe6ff 0%, transparent 55%),
-    linear-gradient(180deg, #f8f9ff 0%, #eef1f8 100%);
-}
-.theme-landing .hero { padding-top: 72px; }
-.theme-landing .btn { background: #2f3ec9; box-shadow: 0 10px 24px rgba(47, 62, 201, 0.22); }
-.theme-landing .eyebrow { color: #2f3ec9; }
-.theme-landing .card { border-color: #d9dff5; box-shadow: 0 8px 20px rgba(36, 48, 86, 0.04); }
-.theme-landing .cta { background: #243056; color: #f5f7ff; border: 0; }
-.theme-landing .cta p { color: #c5cdeb; }
+function CountUp({ value }) {
+  const match = /^([^0-9]*)([0-9][0-9,]*(?:\.[0-9]+)?)(.*)$/.exec(value || "");
+  const target = match ? parseFloat(match[2].replace(/,/g, "")) : 0;
+  const decimals = match && match[2].includes(".") ? match[2].split(".")[1].length : 0;
+  const [shown, setShown] = useState(0);
 
-.theme-dashboard { background: #dbe3ec; color: #142033; }
-.theme-dashboard .nav { background: #0f1724; border-bottom: 0; }
-.theme-dashboard .brand { color: #f8fafc; letter-spacing: 0.04em; text-transform: uppercase; font-size: 13px; }
-.theme-dashboard .link { color: #c5d0de; border-radius: 8px; }
-.theme-dashboard .link.active, .theme-dashboard .link:hover { background: #243246; color: #ffffff; }
-.theme-dashboard h1 { font-size: 32px; max-width: none; letter-spacing: -0.02em; }
-.theme-dashboard .hero { padding: 24px 0 4px; }
-.theme-dashboard .hero p { max-width: 42ch; }
-.theme-dashboard .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.theme-dashboard .stats div {
-  border: 0;
-  border-left: 4px solid #3b82f6;
-  border-radius: 10px;
-  background: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7);
-}
-.theme-dashboard .card { border-radius: 10px; background: #f8fafc; border-color: #c9d4e2; }
-.theme-dashboard .btn { background: #0f1724; border-radius: 8px; }
-.theme-dashboard .btn.secondary { background: #c9d4e2; color: #0f1724; }
+  useEffect(() => {
+    if (!match) {
+      return undefined;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / 1100);
+      setShown(target * (1 - Math.pow(1 - progress, 3)));
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
 
-.theme-portfolio { background: #f3ebe0; color: #1c1612; font-family: Georgia, "Iowan Old Style", serif; }
-.theme-portfolio .nav { background: transparent; border-bottom: 0; position: static; padding-left: 0; padding-right: 0; }
-.theme-portfolio .brand { font-family: Georgia, serif; font-size: 20px; font-weight: 500; }
-.theme-portfolio .link { border-radius: 0; color: #1c1612; padding-left: 0; padding-right: 0; }
-.theme-portfolio .link.active, .theme-portfolio .link:hover { background: transparent; text-decoration: underline; }
-.theme-portfolio h1 { font-size: 72px; font-weight: 500; max-width: 11ch; line-height: 0.95; }
-.theme-portfolio .eyebrow { color: #8a5a32; letter-spacing: 0.16em; }
-.theme-portfolio .grid { flex-direction: column; gap: 0; }
-.theme-portfolio .card {
-  flex-basis: auto;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid #d9cbb8;
-  border-radius: 0;
-  padding: 26px 0;
+  if (!match) {
+    return value;
+  }
+  const formatted = shown.toLocaleString(undefined, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return match[1] + formatted + match[3];
 }
-.theme-portfolio .btn { background: #1c1612; border-radius: 0; }
-.theme-portfolio .btn.secondary { background: transparent; color: #1c1612; border: 1px solid #1c1612; }
-.theme-portfolio .cta, .theme-portfolio .faq details { background: transparent; border-color: #d9cbb8; border-radius: 0; }
 
-.theme-pricing { background: linear-gradient(180deg, #eef7f2 0%, #e2efe8 100%); }
-.theme-pricing .hero, .theme-pricing .section, .theme-pricing .cta { text-align: center; }
-.theme-pricing h1 { margin-left: auto; margin-right: auto; }
-.theme-pricing .actions, .theme-pricing .grid { justify-content: center; }
-.theme-pricing .eyebrow { color: #0f6b4c; }
-.theme-pricing .btn { background: #0f6b4c; border-radius: 12px; }
-.theme-pricing .price { flex: 1 1 200px; max-width: 280px; border-radius: 22px; }
-.theme-pricing .price.featured {
-  background: #12382c;
-  color: #f4fbf7;
-  border-color: #12382c;
-  transform: translateY(-14px);
-  box-shadow: 0 18px 36px rgba(18, 56, 44, 0.28);
+function parsePrice(price) {
+  const match = /([0-9]+(?:\.[0-9]+)?)/.exec(price || "");
+  return match ? parseFloat(match[1]) : 0;
 }
-.theme-pricing .price.featured .amount,
-.theme-pricing .price.featured h3,
-.theme-pricing .price.featured ul { color: #f4fbf7; }
-.theme-pricing .price.featured .btn { background: #ffffff; color: #12382c; }
-.theme-pricing .faq { max-width: 560px; margin-left: auto; margin-right: auto; text-align: left; }
+
+function Price({ price, yearly }) {
+  const amount = parsePrice(price);
+  if (amount <= 0 || /\/|per /i.test(price)) {
+    return price;
+  }
+  const symbol = (/^[^0-9]*/.exec(price) || [""])[0];
+  return (
+    <>
+      {yearly ? symbol + Math.round(amount * 10) : price}
+      <span className="per">{yearly ? "/yr" : "/mo"}</span>
+    </>
+  );
+}
+
+function Pricing({ section }) {
+  const { go, notify, plan, setPlan } = useSite();
+  const [yearly, setYearly] = useState(false);
+  const items = section.items || [];
+  const canToggle = items.some((item) => parsePrice(item.price) > 0);
+
+  function choose(item) {
+    setPlan(item.title);
+    notify(item.title + " plan selected");
+    if (item.route) {
+      go(item.route);
+    }
+  }
+
+  return (
+    <Reveal className="section pricing">
+      <SectionHead label="Pricing" title={section.title} subtitle={section.subtitle} />
+      {canToggle ? (
+        <div className="billing" role="group" aria-label="Billing period">
+          <button type="button" className={yearly ? "" : "is-active"} onClick={() => setYearly(false)}>
+            Monthly
+          </button>
+          <button type="button" className={yearly ? "is-active" : ""} onClick={() => setYearly(true)}>
+            Yearly <span className="save">2 months free</span>
+          </button>
+        </div>
+      ) : null}
+      <div className="grid grid-pricing stagger">
+        {items.map((item, index) => {
+          const selected = plan === item.title;
+          const className = ["card", "price", item.featured ? "featured" : "", selected ? "is-selected" : ""]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <article key={index} className={className} style={{ "--i": index }}>
+              {item.featured ? <span className="badge">Recommended</span> : null}
+              <h3>{item.title}</h3>
+              <p className="amount">
+                <Price price={item.price} yearly={yearly} />
+              </p>
+              <ul>
+                {(item.features || []).map((feature) => (
+                  <li key={feature}>
+                    <Icon name="check" />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className={"btn btn-block " + (item.featured ? "btn-primary" : "btn-outline")}
+                onClick={() => choose(item)}
+              >
+                {selected ? "Selected" : "Choose " + item.title}
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </Reveal>
+  );
+}
+
+function initials(name) {
+  return (name || "?")
+    .split(",")[0]
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
+
+function Testimonials({ section }) {
+  const items = section.items || [];
+  return (
+    <Reveal className="section">
+      <SectionHead label="Testimonials" title={section.title} subtitle={section.subtitle} />
+      <div className="grid grid-quotes stagger">
+        {items.map((item, index) => {
+          const [name, ...role] = (item.title || "").split(",");
+          return (
+            <figure key={index} className="card quote" style={{ "--i": index }}>
+              <Icon name="quote" />
+              <blockquote>{item.description}</blockquote>
+              <figcaption>
+                <span className="avatar">{initials(item.title)}</span>
+                <span>
+                  <strong>{name}</strong>
+                  {role.length ? <small>{role.join(",").trim()}</small> : null}
+                </span>
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
+    </Reveal>
+  );
+}
+
+function Faq({ section }) {
+  const [open, setOpen] = useState(0);
+  const items = section.items || [];
+  return (
+    <Reveal className="section faq-section">
+      <SectionHead label="FAQ" title={section.title} subtitle={section.subtitle} />
+      <div className="faq">
+        {items.map((item, index) => {
+          const isOpen = open === index;
+          return (
+            <div key={index} className={"faq-item" + (isOpen ? " is-open" : "")}>
+              <button
+                type="button"
+                className="faq-q"
+                aria-expanded={isOpen}
+                onClick={() => setOpen(isOpen ? -1 : index)}
+              >
+                {item.title}
+                <span className="faq-icon" aria-hidden="true" />
+              </button>
+              <div className="faq-a">
+                <div>
+                  <p>{item.description}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Reveal>
+  );
+}
+
+function strength(password) {
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (password.length >= 12) score += 1;
+  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
+  if (/[0-9]/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1;
+  return score;
+}
+
+function Field({ label, error, children }) {
+  return (
+    <label className={"field" + (error ? " has-error" : "")}>
+      <span>{label}</span>
+      {children}
+      {error ? <small className="field-error">{error}</small> : null}
+    </label>
+  );
+}
+
+function Signup({ section }) {
+  const { plan, go, notify } = useSite();
+  const contact = section.variant === "contact";
+  const [values, setValues] = useState({ name: "", email: "", password: "", message: "" });
+  const [touched, setTouched] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [status, setStatus] = useState("idle");
+  const errors = {
+    name: values.name.trim() ? "" : "Enter your name",
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) ? "" : "Enter a valid email",
+    password: contact || values.password.length >= 8 ? "" : "Use at least 8 characters",
+    message: !contact || values.message.trim().length >= 10 ? "" : "Write at least a sentence",
+  };
+  const score = strength(values.password);
+
+  function update(event) {
+    setValues({ ...values, [event.target.name]: event.target.value });
+  }
+
+  function blur(event) {
+    setTouched({ ...touched, [event.target.name]: true });
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    setTouched({ name: true, email: true, password: true, message: true });
+    if (Object.values(errors).some(Boolean)) {
+      return;
+    }
+    setStatus("loading");
+    window.setTimeout(() => {
+      setStatus("done");
+      notify(contact ? "Message sent" : "Account created");
+    }, 900);
+  }
+
+  if (status === "done") {
+    return (
+      <Reveal className="section narrow">
+        <div className="card success">
+          <span className="success-icon">
+            <Icon name="check" />
+          </span>
+          <h2>{contact ? "Thanks, " : "You're in, "}{values.name.trim().split(" ")[0]}</h2>
+          <p>
+            {contact
+              ? "Your message is on its way. Expect a reply at " + values.email + "."
+              : "Your " + SITE.brand + " account is ready" + (plan ? " on the " + plan + " plan." : ".")}
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => go("/")}>
+            Back to home
+            <Icon name="arrow" />
+          </button>
+        </div>
+      </Reveal>
+    );
+  }
+
+  return (
+    <Reveal className="section narrow">
+      <div className="card form-card">
+        <h2>{section.title}</h2>
+        {section.subtitle ? <p className="form-intro">{section.subtitle}</p> : null}
+        {plan && !contact ? (
+          <p className="plan-chip">
+            Plan <strong>{plan}</strong>
+          </p>
+        ) : null}
+        <form className="form" noValidate onSubmit={submit}>
+          <Field label="Name" error={touched.name && errors.name}>
+            <input name="name" autoComplete="name" value={values.name} onChange={update} onBlur={blur} />
+          </Field>
+          <Field label="Email" error={touched.email && errors.email}>
+            <input type="email" name="email" autoComplete="email" value={values.email} onChange={update} onBlur={blur} />
+          </Field>
+          {contact ? (
+            <Field label="Message" error={touched.message && errors.message}>
+              <textarea name="message" rows={4} value={values.message} onChange={update} onBlur={blur} />
+            </Field>
+          ) : (
+            <Field label="Password" error={touched.password && errors.password}>
+              <div className="password">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="new-password"
+                  value={values.password}
+                  onChange={update}
+                  onBlur={blur}
+                />
+                <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+              {values.password ? (
+                <div className="strength" data-score={score} aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              ) : null}
+            </Field>
+          )}
+          <button type="submit" className="btn btn-primary btn-block" disabled={status === "loading"}>
+            {status === "loading" ? <span className="spinner" aria-hidden="true" /> : null}
+            {status === "loading" ? "One moment" : section.primary.label}
+          </button>
+        </form>
+      </div>
+    </Reveal>
+  );
+}
+
+function Cta({ section }) {
+  return (
+    <Reveal className="cta">
+      <div className="cta-inner">
+        <div className="cta-glow" aria-hidden="true" />
+        <div>
+          <h2>
+            <AccentTitle text={section.title} />
+          </h2>
+          {section.subtitle ? <p>{section.subtitle}</p> : null}
+        </div>
+        <div className="actions">
+          <Action action={section.primary} />
+          <Action action={section.secondary} variant="ghost" />
+        </div>
+      </div>
+    </Reveal>
+  );
+}
+
+function Footer({ section }) {
+  const { go } = useSite();
+  return (
+    <footer className="footer">
+      <div className="footer-brand">
+        <span className="brand-mark" aria-hidden="true">{SITE.brand.charAt(0)}</span>
+        <div>
+          <strong>{section.title || SITE.brand}</strong>
+          {section.subtitle ? <p>{section.subtitle}</p> : null}
+        </div>
+      </div>
+      <nav className="footer-links" aria-label="Footer">
+        {SITE.pages.map((page) => (
+          <button key={page.route} type="button" onClick={() => go(page.route)}>
+            {page.name}
+          </button>
+        ))}
+      </nav>
+      <small>© {new Date().getFullYear()} {SITE.brand}</small>
+    </footer>
+  );
+}
+
+const ICON_PATHS = {
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5",
+  layers: "M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5",
+  bolt: "M13 2L4 14h7l-1 8 9-12h-7l1-8z",
+  shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z",
+  chart: "M4 20V11M10 20V4M16 20v-6M2 20h20",
+  heart: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z",
+  quote: "M7 7h4v4c0 3-1.6 5-4 6M14 7h4v4c0 3-1.6 5-4 6",
+};
+
+function Icon({ name }) {
+  return (
+    <svg
+      className={"icon icon-" + name}
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={ICON_PATHS[name]} />
+    </svg>
+  );
+}
 `
