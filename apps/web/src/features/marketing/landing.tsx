@@ -11,6 +11,7 @@ import {
   Palette,
   Sparkles,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -23,12 +24,12 @@ import { examplePrompts } from "@/features/generation/example-prompts";
 import { PromptComposer } from "@/features/generation/prompt-composer";
 import {
   emptyPromptOptions,
-  type PageKind,
   type PromptOptions,
 } from "@/features/generation/prompt-options";
-import { TemplateThumb } from "@/features/generation/template-thumb";
 import { savePendingPrompt } from "@/lib/pending-prompt";
 import { cn } from "@/lib/utils";
+
+import { samples } from "./samples";
 
 export function Landing() {
   const router = useRouter();
@@ -128,20 +129,20 @@ export function Landing() {
               text="Each one is a full brief. Pick one, change the names, and generate."
             />
             <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {examplePrompts.map((example, index) => (
-                <li key={example.id} className="animate-fade-up" style={{ animationDelay: `${index * 70}ms` }}>
+              {samples.map((sample, index) => (
+                <li key={sample.kind} className="animate-fade-up" style={{ animationDelay: `${index * 70}ms` }}>
                   <button
                     type="button"
-                    onClick={() => pickTemplate(example.text)}
+                    onClick={() => pickTemplate(sample.prompt)}
                     className="group flex h-full w-full flex-col gap-4 rounded-2xl border bg-card p-3 text-left shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-primary/30 hover:shadow-xl hover:shadow-violet-500/10"
                   >
-                    <TemplateThumb kind={example.id} className="transition-transform duration-500 group-hover:scale-[1.02]" />
+                    <SampleFrame sample={sample} className="transition-transform duration-500 group-hover:scale-[1.02]" />
                     <div className="px-1 pb-1">
                       <p className="flex items-center justify-between font-semibold">
-                        {example.label}
+                        {sample.business}
                         <ArrowRight className="size-4 -translate-x-1 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
                       </p>
-                      <p className="mt-1 text-sm text-muted-foreground">{example.blurb}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{sample.blurb}</p>
                     </div>
                   </button>
                 </li>
@@ -265,12 +266,13 @@ function SectionHeading({ eyebrow, title, text }: { eyebrow: string; title: stri
   );
 }
 
-const DEMO: { kind: PageKind; prompt: string; title: string }[] = [
-  { kind: "landing", prompt: "A landing page for Fieldnote, a notes app for researchers", title: "Fieldnote" },
-  { kind: "dashboard", prompt: "A morning dashboard for Harbor, a design studio", title: "Harbor" },
-  { kind: "portfolio", prompt: "A portfolio for Mara Lin, product designer, serif headings", title: "Mara Lin" },
-  { kind: "pricing", prompt: "A pricing page for Northstar with Studio recommended", title: "Northstar" },
-];
+const DEMO = samples.map((sample) => ({
+  prompt: firstSentence(sample.prompt),
+  title: sample.business,
+  src: sample.src,
+  width: sample.width,
+  height: sample.height,
+}));
 
 /** A looping, purely visual demo of the editor: a prompt types, a page builds. */
 function HeroDemo() {
@@ -336,7 +338,7 @@ function HeroDemo() {
           <div className="bg-dot-grid p-5 sm:p-10">
             <div className="relative mx-auto max-w-2xl">
               {done ? (
-                <TemplateThumb key={step} kind={current.kind} animated className="rounded-xl shadow-2xl" />
+                <SampleFrame key={step} sample={current} scroll className="shadow-2xl" priority={step % DEMO.length === 0} />
               ) : (
                 <div className="flex aspect-[16/10] flex-col gap-3 rounded-xl border bg-card p-6 shadow-xl">
                   <div className="h-3 w-1/4 rounded-full skeleton-shimmer" />
@@ -355,4 +357,42 @@ function HeroDemo() {
       </div>
     </div>
   );
+}
+
+function SampleFrame({
+  sample,
+  className,
+  priority = false,
+  scroll = false,
+}: {
+  sample: { src: string; width: number; height: number; business?: string; title?: string };
+  className?: string;
+  priority?: boolean;
+  scroll?: boolean;
+}) {
+  const name = sample.business ?? sample.title ?? "Sample";
+  return (
+    <div
+      className={cn(
+        "relative aspect-[16/10] w-full rounded-xl border bg-card shadow-sm",
+        scroll ? "overflow-y-auto overscroll-contain" : "overflow-hidden",
+        className,
+      )}
+    >
+      <Image
+        src={sample.src}
+        width={sample.width}
+        height={sample.height}
+        alt={`${name}, generated with ForgeFlow`}
+        sizes="(min-width: 1024px) 640px, 100vw"
+        priority={priority}
+        className="h-auto w-full"
+      />
+    </div>
+  );
+}
+
+function firstSentence(text: string) {
+  const end = text.indexOf(". ");
+  return end === -1 ? text : text.slice(0, end + 1);
 }

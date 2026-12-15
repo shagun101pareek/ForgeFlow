@@ -9,6 +9,15 @@ import { useTheme } from "next-themes";
 
 import type { GeneratedFile } from "@/services/generation";
 
+/** Faster Sandpack bundler + longer handshake window (avoids common TIME_OUT). */
+const SANDPACK_OPTIONS = {
+  bundlerURL: "https://sandpack-bundler.codesandbox.io",
+  bundlerTimeOut: 120_000,
+  autorun: true,
+  recompileMode: "immediate" as const,
+  recompileDelay: 200,
+};
+
 export function LivePreview({
   files,
   route,
@@ -45,6 +54,8 @@ export function LivePreview({
   );
   const frameHeight =
     typeof height === "number" ? height : undefined;
+  // Remount when route/files change so a timed-out iframe can recover.
+  const instanceKey = `${route}:${prepared.map((file) => `${file.path}:${file.code.length}`).join("|")}`;
 
   return (
     <div
@@ -54,7 +65,13 @@ export function LivePreview({
         minHeight: frameHeight,
       }}
     >
-      <SandpackProvider template="react" theme={theme} files={sandpackFiles}>
+      <SandpackProvider
+        key={instanceKey}
+        template="react"
+        theme={theme}
+        files={sandpackFiles}
+        options={SANDPACK_OPTIONS}
+      >
         <SandpackLayout
           style={{
             height: "100%",

@@ -1,11 +1,11 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
+import Image from "next/image";
 import { useSyncExternalStore, type ReactNode } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Wordmark } from "@/components/wordmark";
-import { TemplateThumb } from "@/features/generation/template-thumb";
 import { peekPendingPrompt } from "@/lib/pending-prompt";
 
 // sessionStorage does not notify this tab of its own writes; read it once.
@@ -59,13 +59,13 @@ export function AuthFrame({
         <div className="relative flex h-full flex-col justify-between p-12 text-white">
           <div className="relative mx-auto mt-6 h-[360px] w-full max-w-md">
             <div className="absolute top-0 left-0 w-[72%] -rotate-6 animate-float">
-              <TemplateThumb kind="landing" className="border-white/10 shadow-2xl" />
+              <SampleShot src="/samples/landing.webp" alt="Ember & Oak, a landing page made with ForgeFlow" />
             </div>
             <div className="absolute top-24 right-0 w-[64%] rotate-3 animate-float [animation-delay:-2s]">
-              <TemplateThumb kind="pricing" className="border-white/10 shadow-2xl" />
+              <SampleShot src="/samples/pricing.webp" alt="Loop, a pricing page made with ForgeFlow" />
             </div>
             <div className="absolute bottom-0 left-[12%] w-[58%] -rotate-2 animate-float [animation-delay:-4s]">
-              <TemplateThumb kind="dashboard" className="border-white/10 shadow-2xl" />
+              <SampleShot src="/samples/dashboard.webp" alt="Brightsmile, a dashboard made with ForgeFlow" />
             </div>
           </div>
           <div>
@@ -82,5 +82,13 @@ export function AuthFrame({
         </div>
       </aside>
     </main>
+  );
+}
+
+function SampleShot({ src, alt }: { src: string; alt: string }) {
+  return (
+    <div className="aspect-[16/10] overflow-hidden rounded-xl border border-white/10 bg-card shadow-2xl">
+      <Image src={src} alt={alt} width={1280} height={2000} sizes="360px" className="h-auto w-full" />
+    </div>
   );
 }
