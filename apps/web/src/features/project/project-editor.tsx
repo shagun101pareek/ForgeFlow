@@ -829,9 +829,15 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
               </CanvasMessage>
             ) : files.length === 0 ? (
               <EmptyCanvas
-                error={generationError}
-                canRetry={Boolean(prompt.trim())}
-                onRetry={generateFromComposer}
+                error={
+                  generationError ??
+                  (latest.isError
+                    ? getErrorMessage(latest.error, "Could not load the latest version")
+                    : null)
+                }
+                errorTitle={generationError ? "Generation failed" : "Could not load this project"}
+                canRetry={latest.isError || Boolean(prompt.trim())}
+                onRetry={latest.isError ? () => void latest.refetch() : generateFromComposer}
                 onTemplate={startTemplate}
               />
             ) : canvas === "source" ? (
@@ -1079,11 +1085,13 @@ function BuildingState({
 
 function EmptyCanvas({
   error,
+  errorTitle,
   canRetry,
   onRetry,
   onTemplate,
 }: {
   error: string | null;
+  errorTitle: string;
   canRetry: boolean;
   onRetry: () => void;
   onTemplate: (text: string) => void;
@@ -1095,7 +1103,7 @@ function EmptyCanvas({
           <div className="mx-auto mb-8 flex max-w-lg items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">Generation failed</p>
+              <p className="font-semibold">{errorTitle}</p>
               <p className="mt-1 text-sm text-muted-foreground">{error}</p>
             </div>
             <Button type="button" size="sm" onClick={onRetry} disabled={!canRetry}>
@@ -1183,7 +1191,9 @@ function ChatPanel({
           </div>
         ) : null}
         {versions.isError ? (
-          <p className="px-1 text-sm text-muted-foreground">Versions could not be loaded.</p>
+          <p className="px-1 text-sm text-destructive">
+            {getErrorMessage(versions.error, "Versions could not be loaded")}
+          </p>
         ) : null}
         {versions.data && versions.data.length === 0 && !building ? (
           <div className="mt-6 flex flex-col items-center px-4 text-center">

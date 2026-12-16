@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -64,6 +65,23 @@ func main() {
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 120 * time.Second,
 		IdleTimeout:  60 * time.Second,
+		ErrorHandler: func(c *fiber.Ctx, err error) error {
+			status := fiber.StatusInternalServerError
+			message := "internal server error"
+			var fiberErr *fiber.Error
+			if errors.As(err, &fiberErr) {
+				status = fiberErr.Code
+				message = fiberErr.Message
+			} else if err != nil {
+				log.Error().Err(err).Str("method", c.Method()).Str("path", c.Path()).Msg("request failed")
+			}
+			return c.Status(status).JSON(fiber.Map{
+				"error":  message,
+				"status": status,
+				"method": c.Method(),
+				"path":   c.Path(),
+			})
+		},
 	})
 
 	routes.Register(app, deps)
