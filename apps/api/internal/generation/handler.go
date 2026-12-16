@@ -151,6 +151,7 @@ func (h *Handler) Latest(c *fiber.Ctx) error {
 		}
 		return respond.Error(c, fiber.StatusInternalServerError, "could not load generation")
 	}
+	noteFailure(c, row.Status, row.ErrorMessage)
 	return c.JSON(generationFromRow(row))
 }
 
@@ -176,6 +177,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 		}
 		return respond.Error(c, fiber.StatusInternalServerError, "could not load generation")
 	}
+	noteFailure(c, row.Status, row.ErrorMessage)
 	return c.JSON(generationFromRow(row))
 }
 
@@ -428,6 +430,20 @@ type generationResponse struct {
 	Files         []File `json:"files"`
 	GitHubURL     string `json:"githubUrl"`
 	CreatedAt     string `json:"createdAt"`
+}
+
+func noteFailure(c *fiber.Ctx, status, message string) {
+	if status != "failed" {
+		return
+	}
+	message = strings.Join(strings.Fields(message), " ")
+	if message == "" {
+		message = "generation failed"
+	}
+	if len(message) > 180 {
+		message = message[:180]
+	}
+	c.Set("X-ForgeFlow-Error", message)
 }
 
 func generationFromRow(row db.Generation) generationResponse {

@@ -46,7 +46,11 @@ export const useAuthStore = create<AuthState>()(
         if (state?.token && typeof window !== "undefined") {
           window.localStorage.setItem("forgeflow_token", state.token);
         }
-        state?.setHasHydrated(true);
+        if (state) {
+          state.setHasHydrated(true);
+          return;
+        }
+        useAuthStore.setState({ hasHydrated: true });
       },
     },
   ),

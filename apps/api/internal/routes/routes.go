@@ -1,6 +1,10 @@
 package routes
 
 import (
+	"errors"
+	"strings"
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/recover"
@@ -26,10 +30,39 @@ type Dependencies struct {
 
 func Register(app *fiber.App, deps Dependencies) {
 	app.Use(recover.New())
+	app.Use(func(c *fiber.Ctx) error {
+		started := time.Now()
+		err := c.Next()
+		status := c.Response().StatusCode()
+		if err != nil {
+			var fiberErr *fiber.Error
+			if errors.As(err, &fiberErr) {
+				status = fiberErr.Code
+			} else if status < 400 {
+				status = fiber.StatusInternalServerError
+			}
+		}
+		path := c.Path()
+		if strings.HasPrefix(path, "/api/") || status >= 400 {
+			event := deps.Log.Info()
+			if status >= 500 {
+				event = deps.Log.Error()
+			} else if status >= 400 {
+				event = deps.Log.Warn()
+			}
+			event.
+				Str("method", c.Method()).
+				Str("path", path).
+				Int("status", status).
+				Dur("dur", time.Since(started)).
+				Msg("http")
+		}
+		return err
+	})
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:  "*",
 		AllowHeaders:  "Origin, Content-Type, Accept, Authorization",
-		ExposeHeaders: "Content-Disposition",
+		ExposeHeaders: "Content-Disposition, X-ForgeFlow-Error",
 		AllowMethods:  "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 	}))
 

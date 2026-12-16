@@ -14,13 +14,16 @@ export function AuthHydration() {
       useAuthStore.getState().setHasHydrated(true);
     };
 
+    const unsubscribe = useAuthStore.persist.onFinishHydration(finish);
     if (useAuthStore.persist.hasHydrated()) {
       finish();
+    } else {
+      void Promise.resolve(useAuthStore.persist.rehydrate()).finally(finish);
     }
 
-    return useAuthStore.persist.onFinishHydration(() => {
-      finish();
-    });
+    return () => {
+      unsubscribe();
+    };
   }, []);
 
   return null;
